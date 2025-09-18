@@ -1,9 +1,8 @@
-package ench.autodropx.forge.feature
+package ench.autodropx.forge.feature.drop
 
 import ench.autodropx.forge.AutoDropXForge.MC
 import ench.autodropx.forge.Config
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.core.NonNullList
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.tags.TagKey
 import net.minecraft.world.inventory.ClickType

@@ -1,11 +1,9 @@
 package ench.autodropx.forge
 
-import ench.autodropx.forge.feature.DropManager
+import ench.autodropx.forge.feature.drop.DropManager
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent
 import net.minecraftforge.common.MinecraftForge
 import net.minecraftforge.event.TickEvent
-import net.minecraftforge.eventbus.api.SubscribeEvent
-import thedarkcolour.kotlinforforge.forge.MOD_BUS
 import thedarkcolour.kotlinforforge.forge.MOD_CONTEXT
 
 object ForgeEventHandler {
@@ -29,5 +27,6 @@ object ModEventHandler {
 
     fun registerKeybinding(event: RegisterKeyMappingsEvent) {
         event.register(KeyBinding.switchKeyMapping)
+        event.register(KeyBinding.openConfigKeyMapping)
     }
 }

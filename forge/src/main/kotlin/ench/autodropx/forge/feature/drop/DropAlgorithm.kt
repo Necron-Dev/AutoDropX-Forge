@@ -1,4 +1,4 @@
-package ench.autodropx.forge.feature
+package ench.autodropx.forge.feature.drop
 
 object DropAlgorithm {
     data class State(

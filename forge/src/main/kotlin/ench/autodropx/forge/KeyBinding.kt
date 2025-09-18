@@ -4,10 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants
 import ench.autodropx.forge.AutoDropXForge.MC
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
-import net.minecraft.client.gui.components.ChatComponent
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
-import net.minecraft.sounds.SoundSource
 import org.lwjgl.glfw.GLFW
 
 object KeyBinding {
@@ -16,6 +14,15 @@ object KeyBinding {
             "key.autodropx.switch",
             InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_B,
+            "key.categories.autodropx",
+        )
+    }
+
+    val openConfigKeyMapping by lazy {
+        KeyMapping(
+            "key.autodropx.open_config",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_N,
             "key.categories.autodropx",
         )
     }
@@ -35,6 +42,15 @@ object KeyBinding {
                 if (nextState) 1.2f else 0.8f,
             )
             Config.enabled = nextState
+        }
+
+        while (openConfigKeyMapping.consumeClick()) {
+            MC.player?.playSound(
+                SoundEvents.EXPERIENCE_ORB_PICKUP,
+                0.8f,
+                1f,
+            )
+            Config.openConfigScreen()
         }
     }
 }

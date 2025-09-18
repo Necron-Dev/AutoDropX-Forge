@@ -1,4 +1,4 @@
-package ench.autodropx.forge.feature
+package ench.autodropx.forge.feature.drop
 
 import net.minecraft.core.NonNullList
 import net.minecraft.world.item.ItemStack

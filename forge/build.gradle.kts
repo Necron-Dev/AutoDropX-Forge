@@ -52,8 +52,11 @@ dependencies {
     // Kotlin For Forge
     implementation("thedarkcolour:kotlinforforge:${rootProject.property("kotlin_for_forge_version")}")
 
-    compileOnly("mezz.jei:jei-1.20.1-forge-api:15.20.0.112")
-    runtimeOnly("mezz.jei:jei-1.20.1-forge:15.20.0.112")
+    modCompileOnlyApi("mezz.jei:jei-1.20.1-forge-api:15.20.0.112")
+    modRuntimeOnly("mezz.jei:jei-1.20.1-forge:15.20.0.112")
+
+//    compileOnly("mezz.jei:jei-1.20.1-forge-api:15.20.0.112")
+//    runtimeOnly("mezz.jei:jei-1.20.1-forge:15.20.0.112")
 }
 
 tasks.processResources {

@@ -5,6 +5,8 @@ package ench.autodropx.forge.feature
 
 import ench.autodropx.forge.AutoDropXForge.MC
 import ench.autodropx.forge.Config
+import ench.autodropx.forge.feature.drop.DiffScanner
+import ench.autodropx.forge.feature.drop.DropManager
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket
 
