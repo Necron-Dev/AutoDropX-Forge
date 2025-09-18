@@ -20,6 +20,7 @@ class ConfigContainerMenu(
         var matchMode: MatchMode = MatchMode.ID
         var leastAmount = 0
         var selectedTag: String? = null // 选中的特定标签
+        var enabled = false
 
         enum class MatchMode {
             ID, // 只匹配物品ID
@@ -32,13 +33,21 @@ class ConfigContainerMenu(
             this.matchMode = other.matchMode
             this.leastAmount = other.leastAmount
             this.selectedTag = other.selectedTag
+            this.enabled = other.enabled
         }
 
         // 带参数的构造函数
-        constructor(item: ItemStack, matchMode: MatchMode, leastAmount: Int, selectedTag: String? = null) : this(item) {
+        constructor(
+            item: ItemStack,
+            matchMode: MatchMode,
+            leastAmount: Int,
+            selectedTag: String? = null,
+            enabled: Boolean = true,
+        ) : this(item) {
             this.matchMode = matchMode
             this.leastAmount = leastAmount
             this.selectedTag = selectedTag
+            this.enabled = enabled
         }
 
         // 获取所有可用的标签
@@ -80,6 +89,24 @@ class ConfigContainerMenu(
     ): ItemStack = ItemStack.EMPTY
 
     override fun stillValid(player: Player) = true
+
+    fun setConfigItemEnabled(
+        index: Int,
+        enabled: Boolean,
+    ) {
+        if (index in 0 until configSlots.size && !configSlots[index].item.isEmpty) {
+            val existingConfig = configSlots[index]
+            configSlots[index] =
+                ConfigItem(
+                    existingConfig.item,
+                    existingConfig.matchMode,
+                    existingConfig.leastAmount,
+                    existingConfig.selectedTag,
+                    enabled, // 新增：设置启用状态
+                )
+        }
+        saveCurrentConfig(this)
+    }
 
     fun setConfigItem(
         index: Int,

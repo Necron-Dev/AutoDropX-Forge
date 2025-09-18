@@ -1,5 +1,6 @@
 package ench.autodropx.forge.feature.config
 
+import ench.autodropx.forge.AutoDropXForge.MC
 import mezz.jei.api.constants.VanillaTypes
 import mezz.jei.api.ingredients.ITypedIngredient
 import net.minecraft.client.gui.GuiGraphics
@@ -169,36 +170,28 @@ class ConfigContainerScreen(
         modifiers: Int,
     ): Boolean {
         // ESC键关闭配置界面
-        if (keyCode == 256) { // ESC key
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) { // ESC key
             minecraft?.player?.closeContainer()
             return true
         }
 
-        // 数字键设置最少保留数量
-        if (selectedSlotIndex >= 0 && keyCode >= 49 && keyCode <= 57) { // 1-9 keys
-            val amount = keyCode - 48
-            menu.setConfigItemAmount(selectedSlotIndex, amount)
+        // E键切换启用状态
+        val mouseX = MC.mouseHandler.xpos() * MC.window.guiScaledWidth / MC.window.width
+        val mouseY = MC.mouseHandler.ypos() * MC.window.guiScaledHeight / MC.window.height
+        val configSlotIndex = getConfigSlotAt(mouseX, mouseY)
+        if (configSlotIndex >= 0 && keyCode == GLFW.GLFW_KEY_F) { // E key
+            val configItem = menu.getConfigItem(configSlotIndex)
+            if (!configItem.item.isEmpty) {
+                menu.setConfigItemEnabled(configSlotIndex, !configItem.enabled)
 
-            // 播放点击声音
-            minecraft?.player?.playSound(
-                SoundEvents.UI_BUTTON_CLICK.get(),
-                1.0f,
-                1.0f,
-            )
-            return true
-        }
-
-        // 0键设置为0
-        if (selectedSlotIndex >= 0 && keyCode == 48) { // 0 key
-            menu.setConfigItemAmount(selectedSlotIndex, 0)
-
-            // 播放点击声音
-            minecraft?.player?.playSound(
-                SoundEvents.UI_BUTTON_CLICK.get(),
-                1.0f,
-                1.0f,
-            )
-            return true
+                // 播放点击声音
+                minecraft?.player?.playSound(
+                    SoundEvents.UI_BUTTON_CLICK.get(),
+                    1.0f,
+                    1.0f,
+                )
+                return true
+            }
         }
 
         return super.keyPressed(keyCode, scanCode, modifiers)
@@ -331,6 +324,8 @@ class ConfigContainerScreen(
             val slotY = topPos + slotInfo.y - 1
 
             if (!item.item.isEmpty) {
+                val alpha = if (item.enabled) 255 else 128
+
                 // 创建显示用的物品堆，数量设为最小保留数量
                 val displayStack = item.item.copy()
                 displayStack.count = if (item.leastAmount > 0) item.leastAmount else 1
@@ -342,12 +337,16 @@ class ConfigContainerScreen(
                 val modeColor =
                     when (item.matchMode) {
                         ConfigContainerMenu.ConfigItem.MatchMode.ID -> Color.GREEN.rgb
-                        ConfigContainerMenu.ConfigItem.MatchMode.ID_NBT -> Color.BLUE.rgb
-                        ConfigContainerMenu.ConfigItem.MatchMode.ITEM_TAG -> Color.MAGENTA.rgb
+                        ConfigContainerMenu.ConfigItem.MatchMode.ID_NBT -> Color.MAGENTA.rgb
+                        ConfigContainerMenu.ConfigItem.MatchMode.ITEM_TAG -> Color.ORANGE.rgb
                     }
 
                 // 在槽位右上角画一个小方块表示模式
-                guiGraphics.fill(slotX + 14, slotY + 2, slotX + 16, slotY + 4, modeColor)
+                guiGraphics.fill(slotX + 13, slotY + 1, slotX + 15, slotY + 3, modeColor)
+
+                // 在槽位左上角画一个小方块表示启用状态
+                val enabledColor = if (item.enabled) Color.GREEN.rgb else Color.RED.rgb
+                guiGraphics.fill(slotX + 1, slotY + 1, slotX + 3, slotY + 3, enabledColor)
             }
 
             // 高亮选中的槽位
@@ -364,6 +363,12 @@ class ConfigContainerScreen(
 
                 // 物品名称
                 tooltipLines.add(item.item.hoverName)
+                tooltipLines.add(Component.literal(""))
+
+                // 启用状态
+                val statusText = if (item.enabled) "启用" else "禁用"
+                val statusColor = if (item.enabled) 0x55FF55 else 0xFF5555
+                tooltipLines.add(Component.literal("规则: $statusText").withStyle { it.withColor(statusColor) })
                 tooltipLines.add(Component.literal(""))
 
                 // 匹配模式标题
@@ -450,6 +455,7 @@ class ConfigContainerScreen(
                     tooltipLines.add(Component.literal("右键: 切换匹配模式").withStyle { it.withColor(0x888888) })
                 }
                 tooltipLines.add(Component.literal("中键: 删除配置").withStyle { it.withColor(0x888888) })
+                tooltipLines.add(Component.literal("[E]键: 切换启用状态").withStyle { it.withColor(0x888888) })
 
                 guiGraphics.renderComponentTooltip(font, tooltipLines, mouseX, mouseY)
                 return

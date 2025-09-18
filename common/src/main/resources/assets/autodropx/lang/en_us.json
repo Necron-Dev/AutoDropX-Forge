@@ -1,5 +1,8 @@
 {
   "key.categories.autodropx": "AutoDropX",
   "key.autodropx.switch": "Switch auto drop",
-  "screen.autodropx.config": "AutoDropX Config"
+  "key.autodropx.open_config": "Open Config",
+  "screen.autodropx.config": "AutoDropX Config",
+  "autodropx.enabled": "Auto drop enabled",
+  "autodropx.disabled": "Auto drop disabled"
 }

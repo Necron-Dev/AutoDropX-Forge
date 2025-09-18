@@ -8,7 +8,13 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 
 object Config {
-    var enabled = false
+    var enabled: Boolean
+        get() = ConfigManager.modEnabled
+        set(value) {
+            ConfigManager.modEnabled = value
+            // 保存配置到文件
+            ConfigManager.saveToFile()
+        }
 
     fun openConfigScreen() {
         val player = MC.player ?: return

@@ -1,5 +1,8 @@
 {
   "key.categories.autodropx": "AutoDropX",
   "key.autodropx.switch": "切换自动丢弃",
-  "screen.autodropx.config": "AutoDropX 配置"
+  "key.autodropx.open_config": "打开配置",
+  "screen.autodropx.config": "AutoDropX 配置",
+  "autodropx.enabled": "自动丢弃已启用",
+  "autodropx.disabled": "自动丢弃已禁用"
 }

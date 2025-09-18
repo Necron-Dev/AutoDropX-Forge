@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 object ConfigManager {
+    var modEnabled: Boolean = false
     private var configuredItems = mutableListOf<ConfigContainerMenu.ConfigItem>()
     private val configFileName = "autodropx.snbt"
 
@@ -49,9 +50,12 @@ object ConfigManager {
     fun getConfiguredItems(): List<ConfigContainerMenu.ConfigItem> = configuredItems.toList()
 
     fun isItemConfigured(item: ItemStack): ConfigContainerMenu.ConfigItem? =
-        configuredItems.find { configItem ->
-            matchesItem(configItem, item)
-        }
+        configuredItems
+            .filter {
+                it.enabled
+            }.find { configItem ->
+                matchesItem(configItem, item)
+            }
 
     fun shouldKeepItem(
         item: ItemStack,
@@ -104,6 +108,7 @@ object ConfigManager {
             itemNBT.put("item", configItem.item.save(CompoundTag()))
             itemNBT.putString("matchMode", configItem.matchMode.name)
             itemNBT.putInt("leastAmount", configItem.leastAmount)
+            itemNBT.putBoolean("enabled", configItem.enabled)
 
             // 保存选中的标签
             configItem.selectedTag?.let { tag ->
@@ -115,12 +120,20 @@ object ConfigManager {
 
         nbt.put("items", itemsNBT)
         nbt.putInt("count", configuredItems.size)
+        nbt.putBoolean("modEnabled", modEnabled)
         return nbt
     }
 
     // 从NBT反序列化配置（用于从文件加载）
     fun deserializeFromNBT(nbt: CompoundTag) {
         configuredItems.clear()
+
+        modEnabled =
+            if (nbt.contains("modEnabled")) {
+                nbt.getBoolean("modEnabled")
+            } else {
+                false // 默认禁用
+            }
 
         if (!nbt.contains("items")) return
 
@@ -148,8 +161,14 @@ object ConfigManager {
                     } else {
                         null
                     }
+                val enabled =
+                    if (itemNBT.contains("enabled")) {
+                        itemNBT.getBoolean("enabled")
+                    } else {
+                        true
+                    }
 
-                val configItem = ConfigContainerMenu.ConfigItem(itemStack, matchMode, leastAmount, selectedTag)
+                val configItem = ConfigContainerMenu.ConfigItem(itemStack, matchMode, leastAmount, selectedTag, enabled)
                 configuredItems.add(configItem)
             } catch (e: Exception) {
                 AutoDropXForge.logger.info("Failed to load config item at index $i: ${e.message}")
