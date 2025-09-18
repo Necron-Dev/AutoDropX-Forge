@@ -1,6 +1,7 @@
 package ench.autodropx.forge
 
 import ench.autodropx.AutoDropX
+import ench.autodropx.forge.feature.config.ConfigManager
 import net.minecraft.client.Minecraft
 import net.minecraftforge.fml.common.Mod
 import java.util.logging.Logger
@@ -16,5 +17,6 @@ object AutoDropXForge {
     init {
         ForgeEventHandler
         ModEventHandler
+        ConfigManager.loadFromFile()
     }
 }

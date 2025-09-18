@@ -2,10 +2,30 @@ package ench.autodropx.forge.feature.config
 
 import ench.autodropx.forge.AutoDropXForge
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.TagParser
 import net.minecraft.world.item.ItemStack
+import net.minecraftforge.fml.loading.FMLPaths
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 
 object ConfigManager {
     private var configuredItems = mutableListOf<ConfigContainerMenu.ConfigItem>()
+    private val configFileName = "autodropx.snbt"
+
+    private fun configPath(): Path = FMLPaths.CONFIGDIR.get().resolve(configFileName)
+
+    private fun ensureConfigDir() {
+        val dir = configPath().parent
+        if (!Files.exists(dir)) {
+            try {
+                Files.createDirectories(dir)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     fun saveConfig(items: List<ConfigContainerMenu.ConfigItem>) {
         configuredItems.clear()
@@ -15,7 +35,13 @@ object ConfigManager {
             },
         )
 
-        AutoDropXForge.logger.info("Config saved with ${configuredItems.size} items.")
+        // 落盘保存
+        try {
+            saveToFile()
+            AutoDropXForge.logger.info("Config saved with " + configuredItems.size + " items (written to file).")
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to save config to file: " + e.message)
+        }
     }
 
     fun loadConfig(): List<ConfigContainerMenu.ConfigItem> = configuredItems.toList()
@@ -130,6 +156,46 @@ object ConfigManager {
             }
         }
 
-        AutoDropXForge.logger.info("Loaded ${configuredItems.size} config items from NBT.")
+        AutoDropXForge.logger.info("Loaded " + configuredItems.size + " config items from NBT.")
+    }
+
+    // 将配置写入文件（使用 SNBT 文本格式，便于查看与合并）
+    @Throws(Exception::class)
+    fun saveToFile() {
+        ensureConfigDir()
+        val snbt = serializeToNBT().toString()
+        val path = configPath()
+        val tmp = path.resolveSibling(path.fileName.toString() + ".tmp")
+        // 先写入临时文件，再原子替换，降低损坏风险
+        Files.writeString(
+            tmp,
+            snbt,
+            StandardCharsets.UTF_8,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+            StandardOpenOption.WRITE,
+        )
+        Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
+    // 从文件加载配置（如果存在）
+    fun loadFromFile() {
+        try {
+            val path = configPath()
+            if (!Files.exists(path)) {
+                AutoDropXForge.logger.info("Config file not found, using defaults.")
+                return
+            }
+            val snbt = Files.readString(path, StandardCharsets.UTF_8)
+            val tag = TagParser.parseTag(snbt)
+            if (tag is CompoundTag) {
+                deserializeFromNBT(tag)
+                AutoDropXForge.logger.info("Config loaded from file: " + path.fileName)
+            } else {
+                AutoDropXForge.logger.info("Config file root is not a CompoundTag, ignoring.")
+            }
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to load config from file: " + e.message)
+        }
     }
 }

@@ -2,6 +2,7 @@ package ench.autodropx.forge.feature.drop
 
 import ench.autodropx.forge.AutoDropXForge.MC
 import ench.autodropx.forge.Config
+import ench.autodropx.forge.feature.config.ConfigManager
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.tags.TagKey
@@ -39,7 +40,7 @@ object DropManager {
 
     fun processNewItems(items: List<Pair<Int, ItemStack>>) {
         items.forEach { (inventoryIndex, stack) ->
-            if (true) {
+            if (Config.isItemEnabled(stack)) {
                 val itemId = ForgeRegistries.ITEMS.getKey(stack.item)
                 println("Detected item to drop: $itemId x${stack.count} at slot $inventoryIndex")
 
