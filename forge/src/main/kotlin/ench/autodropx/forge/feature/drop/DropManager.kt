@@ -39,33 +39,74 @@ object DropManager {
     )
 
     fun processNewItems(items: List<Pair<Int, ItemStack>>) {
-        items.forEach { (inventoryIndex, stack) ->
-            if (Config.isItemEnabled(stack)) {
-                val itemId = ForgeRegistries.ITEMS.getKey(stack.item)
-                println("Detected item to drop: $itemId x${stack.count} at slot $inventoryIndex")
+        val player = MC.player ?: return
+        val inventory = player.inventory
+        if (items.isEmpty()) return
 
-                // 计算需要丢弃的数量，考虑最小保留数量
-                val dropCount = calculateDropCount(stack, inventoryIndex)
+        // 按配置项分组
+        val grouped =
+            mutableMapOf<
+                ench.autodropx.forge.feature.config.ConfigContainerMenu.ConfigItem,
+                MutableList<Pair<Int, ItemStack>>,
+            >()
 
-                if (dropCount > 0) {
-                    ItemStackToDrop(
-                        resourceLocation = itemId,
-                        forgeTag = null,
-                        count = dropCount,
-                        tagHash = stack.tag.hashCode(),
-                        inventoryIndex,
-                    ).also(itemStackToDrop::add)
+        items.forEach { (inventoryIndex, diffStack) ->
+            val cfg = Config.getItemConfig(diffStack) ?: return@forEach
+            grouped.getOrPut(cfg) { mutableListOf() }.add(inventoryIndex to diffStack)
+        }
 
-                    println("Will drop $dropCount items, keeping ${stack.count - dropCount} for minimum retention")
-                } else {
-                    println("Item ${stack.descriptionId} meets minimum retention requirement, not dropping")
-                }
+        // 每组单独处理
+        for ((cfg, diffs) in grouped) {
+            if (diffs.isEmpty()) continue
+
+            // 优先从背包末尾丢
+            diffs.sortByDescending { it.first }
+
+            // 背包里该物品总数
+            var currentTotal = getTotalItemCount(diffs[0].second, inventory.items)
+            val mustKeep = cfg.leastAmount
+            var remainingShouldDrop = (currentTotal - mustKeep).coerceAtLeast(0)
+
+            if (remainingShouldDrop <= 0) continue
+
+            for ((inventoryIndex, diffStack) in diffs) {
+                if (remainingShouldDrop <= 0) break
+
+                val currentSlotStack = inventory.items.getOrNull(inventoryIndex) ?: continue
+                if (!isSameConfiguredItem(diffStack, currentSlotStack, cfg)) continue
+
+                val maxDropFromSlot = currentSlotStack.count
+                val maxAllowed = minOf(remainingShouldDrop, maxDropFromSlot, diffStack.count)
+
+                val allowedByKeep = (currentTotal - mustKeep).coerceAtLeast(0)
+                val dropFromThis = minOf(maxAllowed, allowedByKeep)
+
+                if (dropFromThis <= 0) continue
+
+                val itemId = ForgeRegistries.ITEMS.getKey(currentSlotStack.item)
+                ItemStackToDrop(
+                    resourceLocation = itemId,
+                    forgeTag = null,
+                    count = dropFromThis,
+                    tagHash = currentSlotStack.tag.hashCode(),
+                    inventoryIndex = inventoryIndex,
+                ).also(itemStackToDrop::add)
+
+                remainingShouldDrop -= dropFromThis
+                currentTotal -= dropFromThis
+
+                println(
+                    "Marked to drop $dropFromThis of ${currentSlotStack.descriptionId} at slot $inventoryIndex (remaining=$remainingShouldDrop, total=$currentTotal)",
+                )
             }
         }
     }
 
     /**
-     * 计算需要丢弃的物品数量，考虑最小保留数量和背包中的总数量
+     * 计算需要丢弃的物品数量，**仅基于本次新捡起的 stack**（调用者传入的 stack 是 diff（只包含新捡起数量））。
+     * 结果保证：
+     *  - 不会丢超过新捡起的数量（<= newStack.count）
+     *  - 不会让总数低于 minKeepAmount（这里通过 shouldDrop 的计算保证）
      */
     private fun calculateDropCount(
         newStack: ItemStack,
@@ -78,7 +119,7 @@ object DropManager {
         val configItem = Config.getItemConfig(newStack) ?: return 0
         val minKeepAmount = configItem.leastAmount
 
-        // 计算背包中该物品的总数量
+        // 计算背包中该物品的总数量（注意：inventory 已经是“拿之后”的状态，newStack 为“本次新增数量”）
         val totalCount = getTotalItemCount(newStack, inventory.items)
 
         // 如果总数量小于等于最小保留数量，则不丢弃
@@ -86,10 +127,10 @@ object DropManager {
             return 0
         }
 
-        // 计算需要丢弃的数量
+        // 计算理论上可丢弃的数量（总量 - 最小保留）
         val shouldDrop = totalCount - minKeepAmount
 
-        // 确保不会丢弃超过当前槽位的物品数量
+        // 确保不会丢弃超过当前槽位的物品数量（当前槽位为 inventory.items[slotIndex]）
         val currentSlotStack = inventory.items[slotIndex]
         val maxDropFromSlot =
             if (isSameConfiguredItem(newStack, currentSlotStack, configItem)) {
@@ -98,6 +139,7 @@ object DropManager {
                 0
             }
 
+        // 关键：只丢本次新增的数量（newStack.count），并且不要超过 shouldDrop 与当前槽可丢数量
         return minOf(shouldDrop, maxDropFromSlot, newStack.count)
     }
 
@@ -170,8 +212,11 @@ object DropManager {
 
         if (!Config.enabled) return
 
-        // 定期检查背包状态，处理超出最小保留数量的物品
-        periodicInventoryCheck()
+        // 注意：已移除周期性全背包扫描（periodicInventoryCheck）调用。
+        // 这样避免“从箱子拿东西后，后续周期性扫描把老物品也当作丢弃来源”——
+        // 现在只在真正的捡起事件（processNewItems / restoreState）中决定是否丢弃，且仅丢该次新增数量。
+        // 如果你仍然需要周期性扫描（例如手动触发把多余物品清理到最小保留），可以在配置中增加开关并恢复调用。
+        // periodicInventoryCheck()
 
         scan()
         step()
@@ -179,6 +224,9 @@ object DropManager {
 
     /**
      * 定期检查背包中的物品是否超出最小保留数量
+     *
+     * 注意：保留此函数以便将来按需恢复为可选行为，但目前 tick() 不再自动调用它，
+     * 以免把“容器取出”的物品误判为可丢弃来源。
      */
     private fun periodicInventoryCheck() {
         val player = MC.player ?: return
@@ -292,28 +340,35 @@ object DropManager {
 
     fun scanAndGetSteps(target: ItemStackToDrop): List<Step> {
         val result = mutableListOf<Step>()
-        if (MC.player?.inventory == null) return result
+        val playerInventory = MC.player?.inventory ?: return result
 
-        MC.player?.inventory?.let { it.items[target.inventoryIndex] }?.let { currentStack ->
-            // 验证当前槽位的物品是否与目标匹配
-            val itemId = ForgeRegistries.ITEMS.getKey(currentStack.item)
-            if (itemId != target.resourceLocation) {
-                println("Item mismatch at slot ${target.inventoryIndex}: expected ${target.resourceLocation}, found $itemId")
-                return result
-            }
+        // 获取当前槽位的物品
+        val currentStack = playerInventory.items.getOrNull(target.inventoryIndex) ?: return result
 
-            // 如果目标丢弃数量大于等于当前槽位数量，直接丢弃整个堆叠
-            if (target.count >= currentStack.count) {
-                Step(target.inventoryIndex, Action.DROP_STACK).also(result::add)
-            } else {
-                // 使用算法计算如何丢弃指定数量
-                DropAlgorithm
-                    .solve(currentStack.count, target.count)
-                    ?.operations
-                    ?.forEach { operation ->
-                        Step(target.inventoryIndex, operation.action).also(result::add)
-                    }
-            }
+        // 验证当前槽位的物品是否与目标匹配
+        val itemId = ForgeRegistries.ITEMS.getKey(currentStack.item)
+        if (itemId != target.resourceLocation) {
+            println("Item mismatch at slot ${target.inventoryIndex}: expected ${target.resourceLocation}, found $itemId")
+            return result
+        }
+
+        // 获取最小保留数量
+        val minKeep = Config.getItemConfig(currentStack)?.leastAmount ?: 0
+
+        if (target.count >= currentStack.count) {
+            // 丢弃整个堆
+            Step(target.inventoryIndex, Action.DROP_STACK).also(result::add)
+        } else {
+            // 使用算法计算如何丢弃指定数量，同时保证槽位 ≥ minKeep
+            DropAlgorithm
+                .solve(
+                    total = currentStack.count,
+                    drop = target.count,
+                    minKeep = minKeep,
+                )?.operations
+                ?.forEach { operation ->
+                    Step(target.inventoryIndex, operation.action).also(result::add)
+                }
         }
 
         return result

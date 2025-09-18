@@ -28,9 +28,13 @@ object DropAlgorithm {
         }
     }
 
+    /**
+     * 新增 minKeep 参数
+     */
     fun solve(
         total: Int,
         drop: Int,
+        minKeep: Int,
     ): Solution? {
         if (drop >= total || drop <= 0) {
             return null
@@ -54,10 +58,10 @@ object DropAlgorithm {
                 return Solution(operations, operations.size)
             }
 
-            val nextStates = generateNextStates(currentState)
+            val nextStates = generateNextStates(currentState, total, drop, minKeep)
 
             for ((nextState, operation) in nextStates) {
-                if (nextState !in visited && isValidState(nextState, total, drop)) {
+                if (nextState !in visited && isValidState(nextState, total, drop, minKeep)) {
                     visited.add(nextState)
                     queue.add(Pair(nextState, operations + operation))
                 }
@@ -67,12 +71,17 @@ object DropAlgorithm {
         return null
     }
 
-    private fun generateNextStates(state: State): List<Pair<State, Operation>> {
+    private fun generateNextStates(
+        state: State,
+        total: Int,
+        drop: Int,
+        minKeep: Int,
+    ): List<Pair<State, Operation>> {
         val nextStates = mutableListOf<Pair<State, Operation>>()
 
         // 操作1: 空手右键SLOT选取一多半物品（需要空手且SLOT有物品）
-        if (state.handItems == 0 && state.slotItems > 0) {
-            val takeItems = (state.slotItems + 1) / 2 // 一多半（奇数时取较大的一半）
+        if (state.handItems == 0 && state.slotItems > minKeep) {
+            val takeItems = (state.slotItems - minKeep + 1) / 2 // 保留 minKeep
             val newState =
                 State(
                     slotItems = state.slotItems - takeItems,
@@ -131,8 +140,8 @@ object DropAlgorithm {
             )
         }
 
-        // 操作4: 空手对SLOT按Q扔出一个（需要空手且SLOT有物品）
-        if (state.handItems == 0 && state.slotItems > 0) {
+        // 操作4: 空手对SLOT按Q扔出一个（需要空手且SLOT有物品且槽数 > minKeep）
+        if (state.handItems == 0 && state.slotItems > minKeep) {
             val newState =
                 State(
                     slotItems = state.slotItems - 1,
@@ -156,10 +165,11 @@ object DropAlgorithm {
 
     private fun isValidState(
         state: State,
-        M: Int,
-        N: Int,
+        total: Int,
+        drop: Int,
+        minKeep: Int,
     ): Boolean =
-        state.slotItems > 0 &&
+        state.slotItems >= minKeep &&
             state.handItems >= 0 &&
-            state.dropped <= N
+            state.dropped <= drop
 }
