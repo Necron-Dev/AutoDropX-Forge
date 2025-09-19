@@ -18,6 +18,6 @@ object AutoDropXForge {
     init {
         ForgeEventHandler
         ModEventHandler
-        ConfigManager.loadFromFile()
+        ConfigManager.initialize()
     }
 }

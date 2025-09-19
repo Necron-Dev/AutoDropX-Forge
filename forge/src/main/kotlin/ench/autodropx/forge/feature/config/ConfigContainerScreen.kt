@@ -6,7 +6,6 @@ import mezz.jei.api.constants.VanillaTypes
 import mezz.jei.api.ingredients.ITypedIngredient
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
-import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
@@ -39,13 +38,6 @@ class ConfigContainerScreen(
     // Profile buttons
     private var btnPrev: Button? = null
     private var btnNext: Button? = null
-    private var btnNew: Button? = null
-    private var btnDel: Button? = null
-    private var btnRen: Button? = null
-    private var btnRenOk: Button? = null
-    private var btnRenCancel: Button? = null
-    private var renameField: EditBox? = null
-    private var renaming: Boolean = false
 
     init {
         imageHeight = 222
@@ -70,134 +62,44 @@ class ConfigContainerScreen(
 
     private fun rebuildHeaderWidgets() {
         // clear old widgets
-        listOf(btnPrev, btnNext, btnNew, btnDel, btnRen, btnRenOk, btnRenCancel, renameField).forEach { w ->
-            if (w != null) removeWidget(w)
-        }
+        listOf(btnPrev, btnNext).forEach { w -> if (w != null) removeWidget(w) }
         btnPrev = null
         btnNext = null
-        btnNew = null
-        btnDel = null
-        btnRen = null
-        btnRenOk = null
-        btnRenCancel = null
-        renameField =
-            null
 
-        val y = topPos - 14
-        val xStart = leftPos + 1
+        val y = topPos + 5
+        val centerX = leftPos + imageWidth / 2 + 48
+        val pageText = "${ConfigManager.getCurrentPage()}/${ConfigManager.getTotalPages()}"
+        val textWidth = font.width(pageText)
 
-        // Previous profile
+        // Prev [<]
         btnPrev =
             addRenderableWidget(
                 Button
                     .builder(Component.literal("<")) {
                         Config.saveCurrentConfig(menu)
                         if (ConfigManager.switchToPrevProfile()) {
-                            renaming = false
                             menu.setConfigItems(ConfigManager.loadConfig())
                             rebuildHeaderWidgets()
                         }
-                    }.pos(xStart, y)
-                    .size(18, 12)
+                    }.pos(centerX - textWidth / 2 - 30, y)
+                    .size(18, 10)
                     .build(),
             )
 
-        // Next profile
+        // Next [>]
         btnNext =
             addRenderableWidget(
                 Button
                     .builder(Component.literal(">")) {
                         Config.saveCurrentConfig(menu)
                         if (ConfigManager.switchToNextProfile()) {
-                            renaming = false
                             menu.setConfigItems(ConfigManager.loadConfig())
                             rebuildHeaderWidgets()
                         }
-                    }.pos(xStart + 20, y)
-                    .size(18, 12)
+                    }.pos(centerX + textWidth / 2 + 6, y)
+                    .size(18, 10)
                     .build(),
             )
-
-        // New profile (clone current)
-        btnNew =
-            addRenderableWidget(
-                Button
-                    .builder(Component.literal("New")) {
-                        Config.saveCurrentConfig(menu)
-                        ConfigManager.createProfile(copyCurrent = true)
-                        menu.setConfigItems(ConfigManager.loadConfig())
-                        renaming = false
-                        rebuildHeaderWidgets()
-                    }.pos(xStart + 42, y)
-                    .size(34, 12)
-                    .build(),
-            )
-
-        // Delete current profile (keeps at least 1)
-        btnDel =
-            addRenderableWidget(
-                Button
-                    .builder(Component.literal("Del")) {
-                        if (ConfigManager.deleteCurrentProfile()) {
-                            menu.setConfigItems(ConfigManager.loadConfig())
-                            renaming = false
-                            rebuildHeaderWidgets()
-                        }
-                    }.pos(xStart + 78, y)
-                    .size(30, 12)
-                    .build(),
-            )
-
-        // Rename toggle
-        btnRen =
-            addRenderableWidget(
-                Button
-                    .builder(Component.literal("Rename")) {
-                        renaming = !renaming
-                        rebuildHeaderWidgets()
-                    }.pos(xStart + 112, y)
-                    .size(50, 12)
-                    .build(),
-            )
-
-        if (renaming) {
-            val fieldX = xStart + 168
-            renameField = EditBox(font, fieldX, y, 80, 12, Component.literal("Profile Name"))
-            renameField!!.value = ConfigManager.getCurrentProfileName()
-            addRenderableWidget(renameField!!)
-
-            btnRenOk =
-                addRenderableWidget(
-                    Button
-                        .builder(Component.literal("OK")) {
-                            val newName = renameField!!.value
-                            if (newName.isNotBlank()) {
-                                Config.saveCurrentConfig(menu)
-                                if (ConfigManager.renameCurrentProfile(newName)) {
-                                    menu.setConfigItems(ConfigManager.loadConfig())
-                                    renaming = false
-                                    rebuildHeaderWidgets()
-                                } else {
-                                    // failed: maybe play a sound or keep editing
-                                    minecraft?.player?.playSound(SoundEvents.VILLAGER_NO, 0.6f, 1.0f)
-                                }
-                            }
-                        }.pos(fieldX + 84, y)
-                        .size(24, 12)
-                        .build(),
-                )
-
-            btnRenCancel =
-                addRenderableWidget(
-                    Button
-                        .builder(Component.literal("X")) {
-                            renaming = false
-                            rebuildHeaderWidgets()
-                        }.pos(fieldX + 110, y)
-                        .size(18, 12)
-                        .build(),
-                )
-        }
     }
 
     private fun initJEIIntegration() {
@@ -227,9 +129,11 @@ class ConfigContainerScreen(
         guiGraphics.drawString(font, title, 8, 6, 4210752, false)
         guiGraphics.drawString(font, playerInventoryTitle, 8, imageHeight - 96 + 2, 4210752, false)
 
-        // Profile name display inside container label area (non-overlapping)
-        val profileText = Component.literal("Profile: ${ConfigManager.getCurrentProfileName()}")
-        guiGraphics.drawString(font, profileText, 2, -23, 0xFFFFFF, true)
+        // Centered page indicator like JEI: 1/9 (above container)
+        val pageText = "${ConfigManager.getCurrentPage()}/${ConfigManager.getTotalPages()}"
+        val textWidth = font.width(pageText)
+        val centerX = imageWidth / 2
+        guiGraphics.drawString(font, pageText, centerX - textWidth / 2 + 46, 6, 4210752, false)
     }
 
     @Suppress("WRONG_NULLABILITY_FOR_JAVA_OVERRIDE")
@@ -258,17 +162,22 @@ class ConfigContainerScreen(
         mouseY: Double,
         button: Int,
     ): Boolean {
+        // First handle our custom config grid clicks to allow placing carried items
         val configSlotIndex = getConfigSlotAt(mouseX, mouseY)
         if (configSlotIndex >= 0) {
             handleConfigSlotClick(configSlotIndex, button)
             return true
         }
 
-        if (button == 0 && !menu.carried.isEmpty) {
+        // If not on a config slot: if carrying an item and user left-clicks outside header buttons,
+        // clear the carried stack to let user "put it down" quickly.
+        val onHeaderButton = (btnPrev?.isMouseOver(mouseX, mouseY) == true) || (btnNext?.isMouseOver(mouseX, mouseY) == true)
+        if (!onHeaderButton && button == 0 && !menu.carried.isEmpty) {
             menu.carried = ItemStack.EMPTY
             return true
         }
 
+        // Finally, let widgets (like [<] [>]) and vanilla slots handle clicks
         return super.mouseClicked(mouseX, mouseY, button)
     }
 
@@ -324,6 +233,8 @@ class ConfigContainerScreen(
         scanCode: Int,
         modifiers: Int,
     ): Boolean {
+        // Delegate to rename field when focused; Enter to confirm
+        // no rename input handling
         // ESC键关闭配置界面
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) { // ESC key
             minecraft?.player?.closeContainer()
@@ -351,6 +262,8 @@ class ConfigContainerScreen(
 
         return super.keyPressed(keyCode, scanCode, modifiers)
     }
+
+    // no rename input
 
     private fun getConfigSlotAt(
         mouseX: Double,
