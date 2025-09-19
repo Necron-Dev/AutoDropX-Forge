@@ -14,32 +14,231 @@ import java.nio.file.StandardOpenOption
 object ConfigManager {
     var modEnabled: Boolean = false
     private var configuredItems = mutableListOf<ConfigContainerMenu.ConfigItem>()
-    private val configFileName = "autodropx.snbt"
 
-    private fun configPath(): Path = FMLPaths.CONFIGDIR.get().resolve(configFileName)
+    // Legacy single-file config
+    private const val legacyConfigFileName = "autodropx.snbt"
 
-    private fun ensureConfigDir() {
-        val dir = configPath().parent
+    // New multi-profile layout
+    private const val baseDirName = "autodropx"
+    private const val profilesDirName = "profiles"
+    private const val activeProfileFileName = "active_profile.txt"
+
+    private var currentProfile: String = "default"
+
+    private fun baseDir(): Path = FMLPaths.CONFIGDIR.get().resolve(baseDirName)
+    private fun profilesDir(): Path = baseDir().resolve(profilesDirName)
+    private fun activeProfilePath(): Path = baseDir().resolve(activeProfileFileName)
+    private fun legacyConfigPath(): Path = FMLPaths.CONFIGDIR.get().resolve(legacyConfigFileName)
+
+    private fun configPath(): Path = profilesDir().resolve("$currentProfile.snbt")
+
+    private fun ensureDirs() {
+        val dir = baseDir()
         if (!Files.exists(dir)) {
             try {
                 Files.createDirectories(dir)
             } catch (_: Exception) {
             }
         }
+        val pdir = profilesDir()
+        if (!Files.exists(pdir)) {
+            try {
+                Files.createDirectories(pdir)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun getCurrentProfileName(): String = currentProfile
+
+    fun listProfiles(): List<String> {
+        ensureDirs()
+        val names = mutableListOf<String>()
+        try {
+            Files.newDirectoryStream(profilesDir(), "*.snbt").use { ds ->
+                for (p in ds) {
+                    val fn = p.fileName.toString()
+                    if (fn.endsWith(".snbt")) names.add(fn.removeSuffix(".snbt"))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return names.sorted()
+    }
+
+    private fun readActiveProfileIfAny(): String? =
+        try {
+            val path = activeProfilePath()
+            if (Files.exists(path)) {
+                Files.readString(path, StandardCharsets.UTF_8).trim().ifEmpty { null }
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+
+    private fun writeActiveProfile() {
+        ensureDirs()
+        try {
+            Files.writeString(
+                activeProfilePath(),
+                currentProfile,
+                StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+                StandardOpenOption.WRITE,
+            )
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to write active profile: ${e.message}")
+        }
+    }
+
+    private fun ensureProfileExists(name: String): Boolean {
+        ensureDirs()
+        val path = profilesDir().resolve("$name.snbt")
+        return Files.exists(path)
+    }
+
+    private fun generateUniqueProfileName(prefix: String = "profile"): String {
+        val existing = listProfiles().toSet()
+        if ("default" !in existing) return "default"
+        var i = 1
+        while (true) {
+            val name = "$prefix$i"
+            if (name !in existing) return name
+            i++
+        }
+    }
+
+    fun switchToProfile(name: String): Boolean {
+        if (name == currentProfile) return true
+        if (!ensureProfileExists(name)) return false
+        currentProfile = name
+        writeActiveProfile()
+        // reload items from this profile file
+        loadFromFile()
+        return true
+    }
+
+    fun switchToNextProfile(): Boolean {
+        val all = listProfiles()
+        if (all.isEmpty()) return false
+        val idx = all.indexOf(currentProfile).coerceAtLeast(0)
+        val next = all[(idx + 1) % all.size]
+        return switchToProfile(next)
+    }
+
+    fun switchToPrevProfile(): Boolean {
+        val all = listProfiles()
+        if (all.isEmpty()) return false
+        val idx = all.indexOf(currentProfile).coerceAtLeast(0)
+        val prev = all[(idx - 1 + all.size) % all.size]
+        return switchToProfile(prev)
+    }
+
+    private fun sanitizeProfileName(name: String): String {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return ""
+        // allow only letters, digits, dash and underscore
+        val sanitized = trimmed.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return sanitized.trim('_', '-').take(64)
+    }
+
+    fun renameCurrentProfile(newNameRaw: String): Boolean {
+        ensureDirs()
+        val newName = sanitizeProfileName(newNameRaw)
+        if (newName.isEmpty()) return false
+        if (newName == currentProfile) return true
+        val toPath = profilesDir().resolve("$newName.snbt")
+        if (Files.exists(toPath)) return false
+
+        // Ensure source exists on disk
+        val fromPath = configPath()
+        if (!Files.exists(fromPath)) {
+            try {
+                saveToFile()
+            } catch (_: Exception) {
+            }
+        }
+
+        return try {
+            if (Files.exists(fromPath)) {
+                try {
+                    Files.move(fromPath, toPath, StandardCopyOption.REPLACE_EXISTING)
+                } catch (e: Exception) {
+                    // Fallback: write to new file if move fails
+                    val snbt = serializeToNBT().toString()
+                    Files.writeString(
+                        toPath,
+                        snbt,
+                        StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE,
+                    )
+                    Files.deleteIfExists(fromPath)
+                }
+            } else {
+                // No existing file: just write to target
+                saveToFile()
+            }
+            currentProfile = newName
+            writeActiveProfile()
+            true
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to rename profile: ${e.message}")
+            false
+        }
+    }
+
+    fun createProfile(copyCurrent: Boolean = true): String {
+        ensureDirs()
+        val name = generateUniqueProfileName()
+        val oldItems = configuredItems.toList()
+        currentProfile = name
+        configuredItems.clear()
+        if (copyCurrent) configuredItems.addAll(oldItems.map { ConfigContainerMenu.ConfigItem(it) })
+        // keep modEnabled per-profile
+        try {
+            saveToFile()
+            writeActiveProfile()
+            AutoDropXForge.logger.info("Created new profile '$name'")
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to create profile '$name': ${e.message}")
+        }
+        return name
+    }
+
+    fun deleteCurrentProfile(): Boolean {
+        val all = listProfiles()
+        if (all.size <= 1) return false // keep at least one profile
+        val cur = currentProfile
+        val idx = all.indexOf(cur).coerceAtLeast(0)
+        val next = all.getOrNull((idx + 1) % all.size) ?: all.first()
+        return try {
+            Files.deleteIfExists(configPath())
+            AutoDropXForge.logger.info("Deleted profile '$cur'")
+            currentProfile = next
+            writeActiveProfile()
+            loadFromFile()
+            true
+        } catch (e: Exception) {
+            AutoDropXForge.logger.info("Failed to delete profile '$cur': ${e.message}")
+            false
+        }
     }
 
     fun saveConfig(items: List<ConfigContainerMenu.ConfigItem>) {
         configuredItems.clear()
         configuredItems.addAll(
-            items.filter { !it.item.isEmpty }.map {
-                ConfigContainerMenu.ConfigItem(it)
-            },
+            items.filter { !it.item.isEmpty }.map { ConfigContainerMenu.ConfigItem(it) },
         )
 
         // 落盘保存
         try {
             saveToFile()
-            AutoDropXForge.logger.info("Config saved with " + configuredItems.size + " items (written to file).")
+            AutoDropXForge.logger.info(
+                "Config saved for profile '" + currentProfile + "' with " + configuredItems.size + " items.",
+            )
         } catch (e: Exception) {
             AutoDropXForge.logger.info("Failed to save config to file: " + e.message)
         }
@@ -51,11 +250,8 @@ object ConfigManager {
 
     fun isItemConfigured(item: ItemStack): ConfigContainerMenu.ConfigItem? =
         configuredItems
-            .filter {
-                it.enabled
-            }.find { configItem ->
-                matchesItem(configItem, item)
-            }
+            .filter { it.enabled }
+            .find { configItem -> matchesItem(configItem, item) }
 
     fun shouldKeepItem(
         item: ItemStack,
@@ -128,12 +324,11 @@ object ConfigManager {
     fun deserializeFromNBT(nbt: CompoundTag) {
         configuredItems.clear()
 
-        modEnabled =
-            if (nbt.contains("modEnabled")) {
-                nbt.getBoolean("modEnabled")
-            } else {
-                false // 默认禁用
-            }
+        modEnabled = if (nbt.contains("modEnabled")) {
+            nbt.getBoolean("modEnabled")
+        } else {
+            false // 默认禁用
+        }
 
         if (!nbt.contains("items")) return
 
@@ -181,7 +376,7 @@ object ConfigManager {
     // 将配置写入文件（使用 SNBT 文本格式，便于查看与合并）
     @Throws(Exception::class)
     fun saveToFile() {
-        ensureConfigDir()
+        ensureDirs()
         val snbt = serializeToNBT().toString()
         val path = configPath()
         val tmp = path.resolveSibling(path.fileName.toString() + ".tmp")
@@ -200,16 +395,56 @@ object ConfigManager {
     // 从文件加载配置（如果存在）
     fun loadFromFile() {
         try {
-            val path = configPath()
+            ensureDirs()
+
+            // 1) 读取激活的profile名
+            readActiveProfileIfAny()?.let { currentProfile = it }
+
+            val profiles = listProfiles()
+
+            // 2) 如果当前profile文件存在，直接读取
+            var path = configPath()
             if (!Files.exists(path)) {
-                AutoDropXForge.logger.info("Config file not found, using defaults.")
+                // 3) 如果没有profile文件但存在旧版单文件配置，迁移为默认profile
+                val legacy = legacyConfigPath()
+                if (Files.exists(legacy)) {
+                    try {
+                        currentProfile = if (profiles.contains("default")) generateUniqueProfileName() else "default"
+                        writeActiveProfile()
+                        val snbtLegacy = Files.readString(legacy, StandardCharsets.UTF_8)
+                        val tagLegacy = TagParser.parseTag(snbtLegacy)
+                        if (tagLegacy is CompoundTag) {
+                            deserializeFromNBT(tagLegacy)
+                            saveToFile() // 保存到新的profile文件
+                            AutoDropXForge.logger.info("Migrated legacy config to profile '" + currentProfile + "'.")
+                            return
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                // 4) 没有旧文件：若已有其它profiles，就切换到第一个
+                if (profiles.isNotEmpty()) {
+                    currentProfile = profiles.first()
+                    writeActiveProfile()
+                    path = configPath()
+                }
+            }
+
+            if (!Files.exists(path)) {
+                AutoDropXForge.logger.info("Config file not found for profile '" + currentProfile + "', using defaults.")
+                configuredItems.clear()
+                modEnabled = false
                 return
             }
+
             val snbt = Files.readString(path, StandardCharsets.UTF_8)
             val tag = TagParser.parseTag(snbt)
             if (tag is CompoundTag) {
                 deserializeFromNBT(tag)
-                AutoDropXForge.logger.info("Config loaded from file: " + path.fileName)
+                AutoDropXForge.logger.info(
+                    "Config loaded from file: " + baseDirName + "/" + profilesDirName + "/" + path.fileName,
+                )
             } else {
                 AutoDropXForge.logger.info("Config file root is not a CompoundTag, ignoring.")
             }

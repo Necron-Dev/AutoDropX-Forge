@@ -1,9 +1,12 @@
 package ench.autodropx.forge.feature.config
 
 import ench.autodropx.forge.AutoDropXForge.MC
+import ench.autodropx.forge.Config
 import mezz.jei.api.constants.VanillaTypes
 import mezz.jei.api.ingredients.ITypedIngredient
 import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
@@ -33,6 +36,17 @@ class ConfigContainerScreen(
     private val configSlotInfos = mutableListOf<ConfigSlotInfo>()
     private var selectedSlotIndex = -1
 
+    // Profile buttons
+    private var btnPrev: Button? = null
+    private var btnNext: Button? = null
+    private var btnNew: Button? = null
+    private var btnDel: Button? = null
+    private var btnRen: Button? = null
+    private var btnRenOk: Button? = null
+    private var btnRenCancel: Button? = null
+    private var renameField: EditBox? = null
+    private var renaming: Boolean = false
+
     init {
         imageHeight = 222
         inventoryLabelY = imageHeight - 94
@@ -47,6 +61,143 @@ class ConfigContainerScreen(
         }
 
         initJEIIntegration()
+    }
+
+    override fun init() {
+        super.init()
+        rebuildHeaderWidgets()
+    }
+
+    private fun rebuildHeaderWidgets() {
+        // clear old widgets
+        listOf(btnPrev, btnNext, btnNew, btnDel, btnRen, btnRenOk, btnRenCancel, renameField).forEach { w ->
+            if (w != null) removeWidget(w)
+        }
+        btnPrev = null
+        btnNext = null
+        btnNew = null
+        btnDel = null
+        btnRen = null
+        btnRenOk = null
+        btnRenCancel = null
+        renameField =
+            null
+
+        val y = topPos - 14
+        val xStart = leftPos + 1
+
+        // Previous profile
+        btnPrev =
+            addRenderableWidget(
+                Button
+                    .builder(Component.literal("<")) {
+                        Config.saveCurrentConfig(menu)
+                        if (ConfigManager.switchToPrevProfile()) {
+                            renaming = false
+                            menu.setConfigItems(ConfigManager.loadConfig())
+                            rebuildHeaderWidgets()
+                        }
+                    }.pos(xStart, y)
+                    .size(18, 12)
+                    .build(),
+            )
+
+        // Next profile
+        btnNext =
+            addRenderableWidget(
+                Button
+                    .builder(Component.literal(">")) {
+                        Config.saveCurrentConfig(menu)
+                        if (ConfigManager.switchToNextProfile()) {
+                            renaming = false
+                            menu.setConfigItems(ConfigManager.loadConfig())
+                            rebuildHeaderWidgets()
+                        }
+                    }.pos(xStart + 20, y)
+                    .size(18, 12)
+                    .build(),
+            )
+
+        // New profile (clone current)
+        btnNew =
+            addRenderableWidget(
+                Button
+                    .builder(Component.literal("New")) {
+                        Config.saveCurrentConfig(menu)
+                        ConfigManager.createProfile(copyCurrent = true)
+                        menu.setConfigItems(ConfigManager.loadConfig())
+                        renaming = false
+                        rebuildHeaderWidgets()
+                    }.pos(xStart + 42, y)
+                    .size(34, 12)
+                    .build(),
+            )
+
+        // Delete current profile (keeps at least 1)
+        btnDel =
+            addRenderableWidget(
+                Button
+                    .builder(Component.literal("Del")) {
+                        if (ConfigManager.deleteCurrentProfile()) {
+                            menu.setConfigItems(ConfigManager.loadConfig())
+                            renaming = false
+                            rebuildHeaderWidgets()
+                        }
+                    }.pos(xStart + 78, y)
+                    .size(30, 12)
+                    .build(),
+            )
+
+        // Rename toggle
+        btnRen =
+            addRenderableWidget(
+                Button
+                    .builder(Component.literal("Rename")) {
+                        renaming = !renaming
+                        rebuildHeaderWidgets()
+                    }.pos(xStart + 112, y)
+                    .size(50, 12)
+                    .build(),
+            )
+
+        if (renaming) {
+            val fieldX = xStart + 168
+            renameField = EditBox(font, fieldX, y, 80, 12, Component.literal("Profile Name"))
+            renameField!!.value = ConfigManager.getCurrentProfileName()
+            addRenderableWidget(renameField!!)
+
+            btnRenOk =
+                addRenderableWidget(
+                    Button
+                        .builder(Component.literal("OK")) {
+                            val newName = renameField!!.value
+                            if (newName.isNotBlank()) {
+                                Config.saveCurrentConfig(menu)
+                                if (ConfigManager.renameCurrentProfile(newName)) {
+                                    menu.setConfigItems(ConfigManager.loadConfig())
+                                    renaming = false
+                                    rebuildHeaderWidgets()
+                                } else {
+                                    // failed: maybe play a sound or keep editing
+                                    minecraft?.player?.playSound(SoundEvents.VILLAGER_NO, 0.6f, 1.0f)
+                                }
+                            }
+                        }.pos(fieldX + 84, y)
+                        .size(24, 12)
+                        .build(),
+                )
+
+            btnRenCancel =
+                addRenderableWidget(
+                    Button
+                        .builder(Component.literal("X")) {
+                            renaming = false
+                            rebuildHeaderWidgets()
+                        }.pos(fieldX + 110, y)
+                        .size(18, 12)
+                        .build(),
+                )
+        }
     }
 
     private fun initJEIIntegration() {
@@ -75,6 +226,10 @@ class ConfigContainerScreen(
     ) {
         guiGraphics.drawString(font, title, 8, 6, 4210752, false)
         guiGraphics.drawString(font, playerInventoryTitle, 8, imageHeight - 96 + 2, 4210752, false)
+
+        // Profile name display inside container label area (non-overlapping)
+        val profileText = Component.literal("Profile: ${ConfigManager.getCurrentProfileName()}")
+        guiGraphics.drawString(font, profileText, 2, -23, 0xFFFFFF, true)
     }
 
     @Suppress("WRONG_NULLABILITY_FOR_JAVA_OVERRIDE")
@@ -313,6 +468,11 @@ class ConfigContainerScreen(
         partialTick: Float,
     ) {
         renderBackground(guiGraphics)
+        // header background bar inside title area
+        val headerY = topPos + 1
+        val headerX1 = leftPos + 4
+        val headerX2 = leftPos + imageWidth - 4
+        guiGraphics.fill(headerX1, headerY, headerX2, headerY + 14, 0x66000000)
         super.render(guiGraphics, mouseX, mouseY, partialTick)
 
         val configSlotIndex = getConfigSlotAt(mouseX.toDouble(), mouseY.toDouble())
