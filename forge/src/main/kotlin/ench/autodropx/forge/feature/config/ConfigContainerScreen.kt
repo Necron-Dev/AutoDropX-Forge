@@ -331,7 +331,23 @@ class ConfigContainerScreen(
                 displayStack.count = if (item.leastAmount > 0) item.leastAmount else 1
 
                 guiGraphics.renderItem(displayStack, slotX, slotY)
-                guiGraphics.renderItemDecorations(font, displayStack, slotX, slotY)
+
+                if (item.leastAmount > 0) {
+                    // 强制显示数量，即使是1也要显示
+                    val countText = item.leastAmount.toString()
+                    val textRenderer = font
+                    val textWidth = textRenderer.width(countText)
+                    val textX = slotX + 17 - textWidth
+                    val textY = slotY + 9
+
+                    // 绘制数量文本的阴影
+                    guiGraphics.drawString(textRenderer, countText, textX + 1, textY + 1, 0x000000, false)
+                    // 绘制数量文本
+                    guiGraphics.drawString(textRenderer, countText, textX, textY, 0xFFFFFF, false)
+                } else {
+                    // 如果最小数量为0，使用原版的装饰渲染（不会显示数量1）
+                    guiGraphics.renderItemDecorations(font, displayStack, slotX, slotY)
+                }
 
                 // 显示匹配模式指示器
                 val modeColor =
