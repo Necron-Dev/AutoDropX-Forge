@@ -1,9 +1,11 @@
 package ench.autodropx.forge.feature.drop
 
+import ench.autodropx.forge.AutoDropXForge
 import ench.autodropx.forge.AutoDropXForge.MC
 import ench.autodropx.forge.Config
 import ench.autodropx.forge.feature.config.ConfigManager
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import ench.autodropx.forge.feature.config.ConfigContainerScreen
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.tags.TagKey
 import net.minecraft.world.inventory.ClickType
@@ -95,8 +97,13 @@ object DropManager {
                 remainingShouldDrop -= dropFromThis
                 currentTotal -= dropFromThis
 
-                println(
-                    "Marked to drop $dropFromThis of ${currentSlotStack.descriptionId} at slot $inventoryIndex (remaining=$remainingShouldDrop, total=$currentTotal)",
+                AutoDropXForge.logger.debug(
+                    "Marked to drop {} of {} at slot {} (remaining={}, total={})",
+                    dropFromThis,
+                    currentSlotStack.descriptionId,
+                    inventoryIndex,
+                    remainingShouldDrop,
+                    currentTotal,
                 )
             }
         }
@@ -198,7 +205,7 @@ object DropManager {
         val items = MC.player?.inventory?.items ?: return
         val newItems = DiffScanner.getNewItems(items)
         newItems.forEach {
-            println("Adding item ${it.first} ${it.second.descriptionId} x${it.second.count}")
+            AutoDropXForge.logger.debug("New diff {} {} x{}", it.first, it.second.descriptionId, it.second.count)
         }
         processNewItems(newItems)
     }
@@ -282,7 +289,7 @@ object DropManager {
 
                     remainingToDrop -= dropFromThisSlot
 
-                    println("Marked $dropFromThisSlot items at slot $i for dropping (excess)")
+            AutoDropXForge.logger.debug("Marked {} items at slot {} for dropping (excess)", dropFromThisSlot, i)
                 }
             }
         }
@@ -291,7 +298,7 @@ object DropManager {
     fun scan() {
         if (itemStackToDrop.isEmpty()) return
         itemStackToDrop.forEach { toDrop ->
-            val steps = scanAndGetSteps(toDrop)
+            val steps = simpleScanAndGetSteps(toDrop)
             if (steps.isEmpty()) return@forEach
             steps.forEach(stepsToDo::add)
         }
@@ -300,6 +307,16 @@ object DropManager {
 
     fun step() {
         if (stepsToDo.isEmpty()) return
+
+        // 打开配置界面时，禁止执行自动丢弃步骤（该界面槽位不可交互）
+        if (MC.screen is ConfigContainerScreen) return
+
+        // 在容器界面且手上（鼠标）拿着物品时，暂不执行任何自动丢弃步骤
+        // 以避免使用 Q 丢弃导致误操作。
+        if (MC.screen is AbstractContainerScreen<*>) {
+            val carried = MC.player?.containerMenu?.carried
+            if (carried != null && !carried.isEmpty) return
+        }
         stepsToDo.forEach { step ->
             var containerId = 0
             val slotId =
@@ -333,9 +350,37 @@ object DropManager {
                     MC.gameMode?.handleInventoryMouseClick(containerId, slotId, 0, ClickType.PICKUP, MC.player!!)
                 }
             }
-            println("Drop Action:${step.action.name} container:$containerId slot:$slotId")
+            AutoDropXForge.logger.debug("Drop Action:{} container:{} slot:{}", step.action.name, containerId, slotId)
         }
         stepsToDo.clear()
+    }
+
+    private fun simpleScanAndGetSteps(target: ItemStackToDrop): List<Step> {
+        val result = mutableListOf<Step>()
+        val playerInventory = MC.player?.inventory ?: return result
+
+        val currentStack = playerInventory.items.getOrNull(target.inventoryIndex) ?: return result
+
+        val itemId = ForgeRegistries.ITEMS.getKey(currentStack.item)
+        if (itemId != target.resourceLocation) {
+            AutoDropXForge.logger.debug(
+                "Item mismatch at slot {}: expected {}, found {}",
+                target.inventoryIndex,
+                target.resourceLocation,
+                itemId,
+            )
+            return result
+        }
+
+        if (target.count >= currentStack.count) {
+            result.add(Step(target.inventoryIndex, Action.DROP_STACK))
+        } else {
+            repeat(target.count) {
+                result.add(Step(target.inventoryIndex, Action.DROP_SLOT))
+            }
+        }
+
+        return result
     }
 
     fun scanAndGetSteps(target: ItemStackToDrop): List<Step> {
@@ -348,7 +393,12 @@ object DropManager {
         // 验证当前槽位的物品是否与目标匹配
         val itemId = ForgeRegistries.ITEMS.getKey(currentStack.item)
         if (itemId != target.resourceLocation) {
-            println("Item mismatch at slot ${target.inventoryIndex}: expected ${target.resourceLocation}, found $itemId")
+            AutoDropXForge.logger.debug(
+                "Item mismatch at slot {}: expected {}, found {}",
+                target.inventoryIndex,
+                target.resourceLocation,
+                itemId,
+            )
             return result
         }
 

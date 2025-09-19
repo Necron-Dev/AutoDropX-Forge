@@ -4,7 +4,8 @@ import ench.autodropx.AutoDropX
 import ench.autodropx.forge.feature.config.ConfigManager
 import net.minecraft.client.Minecraft
 import net.minecraftforge.fml.common.Mod
-import java.util.logging.Logger
+import com.mojang.logging.LogUtils
+import org.slf4j.Logger
 
 @Mod(AutoDropX.MOD_ID)
 object AutoDropXForge {
@@ -12,7 +13,7 @@ object AutoDropXForge {
         Minecraft.getInstance()
     }
 
-    val logger = Logger.getLogger("AutoDropXForge")
+    val logger: Logger = LogUtils.getLogger()
 
     init {
         ForgeEventHandler
