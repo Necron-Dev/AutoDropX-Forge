@@ -544,7 +544,7 @@ class ConfigContainerScreen(
                     tooltipLines.add(Component.literal("右键: 切换匹配模式").withStyle { it.withColor(0x888888) })
                 }
                 tooltipLines.add(Component.literal("中键: 删除配置").withStyle { it.withColor(0x888888) })
-                tooltipLines.add(Component.literal("[E]键: 切换启用状态").withStyle { it.withColor(0x888888) })
+                tooltipLines.add(Component.literal("[F]键: 切换启用状态").withStyle { it.withColor(0x888888) })
 
                 guiGraphics.renderComponentTooltip(font, tooltipLines, mouseX, mouseY)
                 return
